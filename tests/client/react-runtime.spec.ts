@@ -20,6 +20,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const root = new URL('../../', import.meta.url)
@@ -41,7 +42,7 @@ function clientSources(directory: string): string[] {
   return files
 }
 
-const CLIENT_DIR = new URL('../../src/client/', import.meta.url).pathname
+const CLIENT_DIR = fileURLToPath(new URL('../../src/client/', import.meta.url))
 
 describe('React 19 client runtime', () => {
   it('declares the React 19 development line DSH now provides', () => {
