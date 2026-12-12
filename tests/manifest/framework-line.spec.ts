@@ -1,5 +1,5 @@
 /**
- * Framework line — DSH `0.2.3-alpha.4`.
+ * Framework line — DSH `0.3.0-alpha.1`.
  *
  * A plugin never chooses its framework at runtime. DSH hands it
  * `@deepseek-ai/cordis` and `@deepseek-ai/schemastery` from the running
@@ -9,13 +9,17 @@
  * build that is actually installed, so the checks meet the declarations that
  * run instead of an older set.
  *
- * Two failure modes matter, and neither one raises a runtime error on its own:
+ * Three failure modes matter, and none of them raises a runtime error on its own:
  *
  *   1. the development line lags the installed Host, so a changed declaration
  *      passes the type check and breaks in the profile;
  *   2. the declared peer ranges stop admitting that line, so a profile install
  *      reports an unmet peer or resolves a second framework copy beside the
- *      plugin.
+ *      plugin;
+ *   3. the bracketed range stops admitting the *stable* release of the line it
+ *      names. DSH evaluates with `includePrerelease`, so `<0.3.0` still admits
+ *      `0.3.0-alpha.1` today and would silently drop the plugin the day `0.3.0`
+ *      ships — the exact failure `0.1.11` moved `<0.2.0` to `<0.3.0` to prevent.
  *
  * These assertions are about the packaging contract, not the panel.
  */
@@ -49,15 +53,22 @@ function tupleOf(version: string): string {
   return match[1] as string
 }
 
+/** `0.3.0-alpha.1` → `0.3.0`: the release the line leads to. */
+function stableOf(version: string): string {
+  const match = /^(\d+\.\d+\.\d+)-/.exec(version)
+  if (match === null) throw new Error(`no prerelease to strip: ${version}`)
+  return match[1] as string
+}
+
 describe('framework line', () => {
-  it('declares the line DSH 0.2.3-alpha.4 ships', () => {
+  it('declares the line DSH 0.3.0-alpha.1 ships', () => {
     const dev = pkg.devDependencies ?? {}
-    // `0.2.3-alpha.4` ships cordis 4.2.0-alpha.3, schemastery 3.20.0-alpha.3 and
-    // its own settings service at 0.2.3-alpha.4. Naming the previous build would
+    // `0.3.0-alpha.1` ships cordis 4.2.0-alpha.4, schemastery 3.20.0-alpha.4 and
+    // its own settings service at 0.3.0-alpha.1. Naming the previous build would
     // keep `tsc` and the suite on a surface that is no longer installed.
-    expect(dev['@deepseek-ai/dsh-settings']).toBe('0.2.3-alpha.4')
-    expect(dev['@deepseek-ai/cordis']).toBe('^4.2.0-alpha.3')
-    expect(dev['@deepseek-ai/schemastery']).toBe('^3.20.0-alpha.3')
+    expect(dev['@deepseek-ai/dsh-settings']).toBe('0.3.0-alpha.1')
+    expect(dev['@deepseek-ai/cordis']).toBe('^4.2.0-alpha.4')
+    expect(dev['@deepseek-ai/schemastery']).toBe('^3.20.0-alpha.4')
   })
 
   it('installs the versions the line names', () => {
@@ -88,6 +99,32 @@ describe('framework line', () => {
     // inside the bounds is admitted — the comparison here is what decides that.
     expect(compareSemver(floor, installedVersion('dsh-settings'))).toBeLessThanOrEqual(0)
     expect(compareSemver(installedVersion('dsh-settings'), ceiling)).toBeLessThanOrEqual(0)
+  })
+
+  it('brackets the stable release of the line it names, not just its prereleases', () => {
+    const range = pkg.dsh?.engines?.dsh ?? ''
+    const match = /^>=(\S+) <(\S+)$/.exec(range)
+    expect(match, `unexpected engine range: ${range}`).not.toBeNull()
+    const ceiling = match?.[2] as string
+    const stable = stableOf(installedVersion('dsh-settings'))
+    // `<0.3.0` is satisfied by `0.3.0-alpha.1` only through includePrerelease, and
+    // is not satisfied by `0.3.0` at all: a ceiling pinned to the same tuple as the
+    // line it brackets drops the plugin the day that line goes stable.
+    expect(compareSemver(stable, ceiling), `engine ceiling ${ceiling} must admit ${stable}`).toBeLessThan(0)
+  })
+
+  it('brackets the same line through the settings peer range', () => {
+    const range = pkg.peerDependencies?.['@deepseek-ai/dsh-settings'] ?? ''
+    const match = /^>=(\S+) <(\S+)$/.exec(range)
+    expect(match, `unexpected settings peer range: ${range}`).not.toBeNull()
+    const floor = match?.[1] as string
+    const ceiling = match?.[2] as string
+    const installed = installedVersion('dsh-settings')
+    expect(compareSemver(floor, installed)).toBeLessThanOrEqual(0)
+    expect(compareSemver(installed, ceiling)).toBeLessThanOrEqual(0)
+    // A peer range that excludes the stable release of its own line makes every
+    // install warn about an unmet peer the moment that line goes stable.
+    expect(compareSemver(stableOf(installed), ceiling), `settings peer ceiling ${ceiling}`).toBeLessThan(0)
   })
 
   it('keeps the pnpm release-age exclusions in step with that line', () => {

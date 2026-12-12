@@ -1,6 +1,6 @@
 {
   "name": "dsh-update-status",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "DeepSeek Harness Web plugin for version status, copy-only upgrade guidance, and safe restart when an explicit user-level supervisor is installed.",
   "type": "module",
   "main": "lib/index.js",
@@ -58,7 +58,7 @@
   "dsh": {
     "manifestVersion": 1,
     "engines": {
-      "dsh": ">=0.1.7-alpha.2 <0.3.0"
+      "dsh": ">=0.1.7-alpha.2 <0.4.0"
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -86,13 +86,13 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.4 || ^4.2.0-alpha.1",
-    "@deepseek-ai/dsh-settings": ">=0.1.7-alpha.2 <0.3.0",
+    "@deepseek-ai/dsh-settings": ">=0.1.7-alpha.2 <0.4.0",
     "@deepseek-ai/schemastery": "^3.18.4 || ^3.20.0-alpha.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/dsh-settings": "0.2.3-alpha.4",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.3",
+    "@deepseek-ai/cordis": "^4.2.0-alpha.4",
+    "@deepseek-ai/dsh-settings": "0.3.0-alpha.1",
+    "@deepseek-ai/schemastery": "^3.20.0-alpha.4",
     "@types/node": "^26.2.0",
     "@types/react": "~19.3.3",
     "react": "^19.3.1",
