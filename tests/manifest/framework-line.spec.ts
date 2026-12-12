@@ -1,5 +1,5 @@
 /**
- * Framework line — DSH `0.3.0-alpha.1`.
+ * Framework line — DSH `0.3.0-rc.1`.
  *
  * A plugin never chooses its framework at runtime. DSH hands it
  * `@deepseek-ai/cordis` and `@deepseek-ai/schemastery` from the running
@@ -9,6 +9,12 @@
  * build that is actually installed, so the checks meet the declarations that
  * run instead of an older set.
  *
+ * `0.3.0-rc.1` is the first release of this line to depend on *stable* cordis
+ * (`4.2.0`) and stable schemastery (`3.20.0`); the previous line shipped
+ * `-alpha.4` of both. The peer ranges therefore have to admit a bare
+ * `X.Y.Z`, not only the alpha they were written against — which is why these
+ * assertions evaluate the range instead of matching its spelling.
+ *
  * Three failure modes matter, and none of them raises a runtime error on its own:
  *
  *   1. the development line lags the installed Host, so a changed declaration
@@ -17,8 +23,8 @@
  *      reports an unmet peer or resolves a second framework copy beside the
  *      plugin;
  *   3. the bracketed range stops admitting the *stable* release of the line it
- *      names. DSH evaluates with `includePrerelease`, so `<0.3.0` still admits
- *      `0.3.0-alpha.1` today and would silently drop the plugin the day `0.3.0`
+ *      names. DSH evaluates with `includePrerelease`, so `<0.4.0` still admits
+ *      `0.3.0-rc.1` today and would silently drop the plugin the day `0.4.0`
  *      ships — the exact failure `0.1.11` moved `<0.2.0` to `<0.3.0` to prevent.
  *
  * These assertions are about the packaging contract, not the panel.
@@ -46,29 +52,52 @@ function installedVersion(name: string): string {
   return manifest.version
 }
 
-/** The `major.minor.patch` tuple a caret prerelease branch is written against. */
+/** The `major.minor.patch` tuple a caret branch or engine bound is written against. */
 function tupleOf(version: string): string {
-  const match = /^(\d+\.\d+\.\d+)-alpha\.\d+$/.exec(version)
-  if (match === null) throw new Error(`not an alpha line: ${version}`)
+  const match = /^(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?$/.exec(version)
+  if (match === null) throw new Error(`not a semantic version: ${version}`)
   return match[1] as string
 }
 
-/** `0.3.0-alpha.1` → `0.3.0`: the release the line leads to. */
+/** `0.3.0-rc.1` → `0.3.0`: the release the line leads to. */
 function stableOf(version: string): string {
   const match = /^(\d+\.\d+\.\d+)-/.exec(version)
   if (match === null) throw new Error(`no prerelease to strip: ${version}`)
   return match[1] as string
 }
 
+/**
+ * npm caret semantics for one version, prereleases included.
+ *
+ * `^4.0.4` admits `4.2.0` but not `4.2.0-alpha.1` (a prerelease needs a lower
+ * bound that is a prerelease of the same tuple), so a range is only a real
+ * admission when a branch compares as at least the installed version. The upper
+ * bound follows npm: `^0.2.3` stops at `0.3.0`, `^0.0.3` at `0.0.4`.
+ */
+function admitsCaret(range: string, version: string): boolean {
+  return range.split('||').some((branch) => {
+    const match = /^\s*\^(\S+)\s*$/.exec(branch)
+    if (match === null) return false
+    const floor = match[1] as string
+    const parsed = /^(\d+)\.(\d+)\.(\d+)/.exec(floor)
+    if (parsed === null) return false
+    const [major, minor, patch] = [Number(parsed[1]), Number(parsed[2]), Number(parsed[3])]
+    const upper = major > 0 ? `${major + 1}.0.0` : minor > 0 ? `0.${minor + 1}.0` : `0.0.${patch + 1}`
+    const atOrAboveFloor = compareSemver(version, floor)
+    const belowUpper = compareSemver(version, upper)
+    return atOrAboveFloor !== undefined && belowUpper !== undefined && atOrAboveFloor >= 0 && belowUpper < 0
+  })
+}
+
 describe('framework line', () => {
-  it('declares the line DSH 0.3.0-alpha.1 ships', () => {
+  it('declares the line DSH 0.3.0-rc.1 ships', () => {
     const dev = pkg.devDependencies ?? {}
-    // `0.3.0-alpha.1` ships cordis 4.2.0-alpha.4, schemastery 3.20.0-alpha.4 and
-    // its own settings service at 0.3.0-alpha.1. Naming the previous build would
-    // keep `tsc` and the suite on a surface that is no longer installed.
-    expect(dev['@deepseek-ai/dsh-settings']).toBe('0.3.0-alpha.1')
-    expect(dev['@deepseek-ai/cordis']).toBe('^4.2.0-alpha.4')
-    expect(dev['@deepseek-ai/schemastery']).toBe('^3.20.0-alpha.4')
+    // `0.3.0-rc.1` ships cordis 4.2.0, schemastery 3.20.0 and its own settings
+    // service at 0.3.0-rc.1. Naming the previous alpha build would keep `tsc` and
+    // the suite on a surface that is no longer installed.
+    expect(dev['@deepseek-ai/dsh-settings']).toBe('0.3.0-rc.1')
+    expect(dev['@deepseek-ai/cordis']).toBe('^4.2.0')
+    expect(dev['@deepseek-ai/schemastery']).toBe('^3.20.0')
   })
 
   it('installs the versions the line names', () => {
@@ -82,10 +111,12 @@ describe('framework line', () => {
   it('admits that line through the declared framework peer ranges', () => {
     const peers = pkg.peerDependencies ?? {}
     for (const name of FRAMEWORK) {
-      const tuple = tupleOf(installedVersion(name))
-      // A caret range whose lower bound is a prerelease of the same tuple admits
-      // later prereleases of that tuple; a bare caret (`^4.0.4`) admits none.
-      expect(peers[`@deepseek-ai/${name}`], `${name} peer range`).toContain(`^${tuple}-alpha.`)
+      const installed = installedVersion(name)
+      const range = peers[`@deepseek-ai/${name}`] ?? ''
+      // `^4.0.4` alone admits neither a prerelease nor (for the tuple it names)
+      // anything above its floor; the branch written for the line is what carries
+      // the installed build, whether that build is an alpha or a stable version.
+      expect(admitsCaret(range, installed), `${name} peer range ${range} must admit ${installed}`).toBe(true)
     }
   })
 
