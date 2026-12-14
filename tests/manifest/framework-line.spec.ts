@@ -1,5 +1,5 @@
 /**
- * Framework line — DSH `0.3.0-rc.1`.
+ * Framework line — whatever DSH this machine runs.
  *
  * A plugin never chooses its framework at runtime. DSH hands it
  * `@deepseek-ai/cordis` and `@deepseek-ai/schemastery` from the running
@@ -9,11 +9,16 @@
  * build that is actually installed, so the checks meet the declarations that
  * run instead of an older set.
  *
- * `0.3.0-rc.1` is the first release of this line to depend on *stable* cordis
- * (`4.2.0`) and stable schemastery (`3.20.0`); the previous line shipped
- * `-alpha.4` of both. The peer ranges therefore have to admit a bare
- * `X.Y.Z`, not only the alpha they were written against — which is why these
- * assertions evaluate the range instead of matching its spelling.
+ * The line is read out of the installed DSH rather than spelled out here. A
+ * hardcoded build turned every DSH point release into an edit of this spec, and
+ * an edit someone can forget: the assertion stayed green on `0.3.0-rc.1` while
+ * the installation had already moved to `0.3.0-rc.2`. Reading the installation
+ * makes that lag itself the failure — and skips on a machine with no DSH, which
+ * is what a bare CI runner is.
+ *
+ * The framework branches have to admit a bare `X.Y.Z`, not only the alpha they
+ * were written against, so these assertions evaluate the range instead of
+ * matching its spelling.
  *
  * Three failure modes matter, and none of them raises a runtime error on its own:
  *
@@ -30,8 +35,10 @@
  * These assertions are about the packaging contract, not the panel.
  */
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { compareSemver } from '../../src/shared/semver.ts'
+import { findRunningDsh } from './running-dsh-surfaces.ts'
 
 const root = new URL('../../', import.meta.url)
 const read = (path: string): string => readFileSync(new URL(path, root), 'utf8')
@@ -44,6 +51,40 @@ interface Manifest {
 
 const pkg = JSON.parse(read('package.json')) as Manifest
 const FRAMEWORK = ['cordis', 'schemastery'] as const
+
+/** The version a package inside an install tree declares, or `null` when absent. */
+function versionAt(path: string): string | null {
+  try {
+    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }
+    return typeof manifest.version === 'string' ? manifest.version : null
+  } catch {
+    return null
+  }
+}
+
+interface RunningLine {
+  /** The `@deepseek-ai/dsh` build the Host runs. */
+  dsh: string
+  /** The settings service that build serves; the value the dev line must name. */
+  settings: string
+  /** The framework versions that build hands to plugins. */
+  framework: Record<typeof FRAMEWORK[number], string>
+}
+
+/**
+ * The framework line the installed DSH carries, or `null` when this machine has
+ * no global installation to read (a bare CI runner).
+ */
+function runningFrameworkLine(): RunningLine | null {
+  const install = findRunningDsh()
+  if (install === null) return null
+  const dsh = versionAt(join(install, 'package.json'))
+  const settings = versionAt(join(install, 'node_modules', '@deepseek-ai', 'dsh-settings', 'package.json'))
+  const cordis = versionAt(join(install, 'node_modules', '@deepseek-ai', 'cordis', 'package.json'))
+  const schemastery = versionAt(join(install, 'node_modules', '@deepseek-ai', 'schemastery', 'package.json'))
+  if (dsh === null || settings === null || cordis === null || schemastery === null) return null
+  return { dsh, settings, framework: { cordis, schemastery } }
+}
 
 /** The version `node_modules` actually resolved for a framework package. */
 function installedVersion(name: string): string {
@@ -90,14 +131,10 @@ function admitsCaret(range: string, version: string): boolean {
 }
 
 describe('framework line', () => {
-  it('declares the line DSH 0.3.0-rc.1 ships', () => {
-    const dev = pkg.devDependencies ?? {}
-    // `0.3.0-rc.1` ships cordis 4.2.0, schemastery 3.20.0 and its own settings
-    // service at 0.3.0-rc.1. Naming the previous alpha build would keep `tsc` and
-    // the suite on a surface that is no longer installed.
-    expect(dev['@deepseek-ai/dsh-settings']).toBe('0.3.0-rc.1')
-    expect(dev['@deepseek-ai/cordis']).toBe('^4.2.0')
-    expect(dev['@deepseek-ai/schemastery']).toBe('^3.20.0')
+  it('names one exact settings build, not a range', () => {
+    // The suite compiles against the settings service the Host serves, so a
+    // caret here would let `pnpm install` pick a build DSH never ships.
+    expect(pkg.devDependencies?.['@deepseek-ai/dsh-settings']).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
   })
 
   it('installs the versions the line names', () => {
@@ -169,5 +206,33 @@ describe('framework line', () => {
     for (const name of FRAMEWORK) {
       expect(excluded.has(`@deepseek-ai/${name}@${installedVersion(name)}`), `${name} exclusion`).toBe(true)
     }
+  })
+})
+
+const running = runningFrameworkLine()
+
+describe.skipIf(running === null)('the development line and the installed DSH', () => {
+  it('names the settings build the installed Host serves', () => {
+    // The failure this catches is a silent one: the dev line keeps compiling
+    // against the previous release's settings service while the Host hands it a
+    // changed one, so a renamed field passes `tsc` and breaks in the profile.
+    expect(pkg.devDependencies?.['@deepseek-ai/dsh-settings']).toBe(running?.settings)
+  })
+
+  it('admits the framework versions the installed Host ships', () => {
+    for (const name of FRAMEWORK) {
+      const declared = pkg.devDependencies?.[`@deepseek-ai/${name}`] ?? ''
+      const shipped = running?.framework[name] as string
+      expect(admitsCaret(declared, shipped), `${name} devDependency ${declared} must admit ${shipped}`).toBe(true)
+    }
+  })
+
+  it('declares an engine range that admits the installed Host', () => {
+    const range = pkg.dsh?.engines?.dsh ?? ''
+    const match = /^>=(\S+) <(\S+)$/.exec(range)
+    expect(match, `unexpected engine range: ${range}`).not.toBeNull()
+    const installed = running?.dsh as string
+    expect(compareSemver(match?.[1] as string, installed)).toBeLessThanOrEqual(0)
+    expect(compareSemver(installed, match?.[2] as string)).toBeLessThanOrEqual(0)
   })
 })
