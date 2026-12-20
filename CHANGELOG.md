@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here.
 
+## 0.5.10 — 2026-12-20
+
+Checked against DeepSeek Harness `0.3.0-rc.4`, the newest published build (npm's `latest` and `next`). **No runtime code changed; the declared range, the development line and the guard policy did.** Release notes: [`docs/releases/v0.5.10.md`](docs/releases/v0.5.10.md).
+
+- **`0.3.0-rc.2` → `0.3.0-rc.4` breaks nothing this plugin uses.** The seven packages the plugin stands on were fetched at `0.3.0-rc.2` and diffed against the installed `0.3.0-rc.4` copies: `dsh-settings`, `dsh-client-connection`, `dsh-client-ui-layout` and `dsh-client-ui-settings` changed only `package.json`; the `sidebar` / `settings-general` bundles differ only by build hash; `dsh-api-remotes` adds a `userQuestions/holdTimeout` schema (additive, unrelated to this plugin's channels). The upgrade guide gained no directory after `v0.3.0-rc.2`.
+- **The declared DSH range is now `>=0.1.7-alpha.2 <0.3.1`** (both `dsh.engines.dsh` and the `@deepseek-ai/dsh-settings` peer), a deliberate narrowing from `<0.4.0`: the whole `0.3.0` line — alpha, every RC, the stable release — loads without a plugin release, and `0.3.1` and later are refused until a release re-decides. An official RC inside the line is no longer a release reason.
+- **The specs check the line, not the RC.** `tests/manifest/framework-line.spec.ts` gains two assertions (red on the old ceiling first): the ceiling must be the next patch of the supported line (`0.4.0` → `0.3.1`), and the range must admit every prerelease and the stable of that line while refusing the next patch. The installed-DSH group now only requires the devDependency to stay on the same `major.minor.patch` line and inside the declared range; framework devDependencies are checked by caret admission instead of equality with the floor.
+- **devDependencies:** `@deepseek-ai/dsh-settings` `0.3.0-rc.2` → `0.3.0-rc.4`, `@deepseek-ai/cordis` `^4.2.0` → `^4.2.1`, `@deepseek-ai/schemastery` `^3.20.0` → `^3.20.1`; `pnpm-workspace.yaml`'s `minimumReleaseAgeExclude` follows and the lockfile was re-resolved.
+- **Docs:** both READMEs have the new range, the line-based rationale, the matrix row, the pinned command and the release link; `docs/RELEASING.md` states the line-based policy.
+- **Verification:** both type checks, all 279 tests (277 + 2 new), build, shadowed-peer guard and `pnpm pack --dry-run`. The packed tarball was served by a real `0.3.0-rc.4` Host in a disposable `DSH_HOME`: `get-status` 200 (`currentVersion: "0.3.0-rc.4"`, `warning: null`), `restart-status` 200 (`not-supervised`), unknown endpoint 404, client module listed in `__DSH_BOOT__`. No setting, stored profile value or command changed.
+
 ## 0.5.9 — 2026-12-14
 
 Checked against DeepSeek Harness `0.3.0-rc.2`, the newest published build, which npm now carries on **both** `latest` and `next` (`alpha` still names `0.3.0-alpha.1`). **No runtime code changed; the development line and the guards around it did.** Release notes: [`docs/releases/v0.5.9.md`](docs/releases/v0.5.9.md).

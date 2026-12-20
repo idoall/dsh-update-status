@@ -1,20 +1,21 @@
 /**
- * Framework line — whatever DSH this machine runs.
+ * Framework line — the DSH line this plugin supports, and the DSH this machine runs.
  *
  * A plugin never chooses its framework at runtime. DSH hands it
  * `@deepseek-ai/cordis` and `@deepseek-ai/schemastery` from the running
  * installation, and `@deepseek-ai/dsh-settings` is the service it relies on for
- * the Config form. What the *development* line names is therefore the surface
- * `tsc` and this suite compile against — and RELEASING.md requires it to be the
- * build that is actually installed, so the checks meet the declarations that
- * run instead of an older set.
+ * the Config form. What the *development* line names is the surface `tsc` and
+ * this suite compile against.
  *
- * The line is read out of the installed DSH rather than spelled out here. A
- * hardcoded build turned every DSH point release into an edit of this spec, and
- * an edit someone can forget: the assertion stayed green on `0.3.0-rc.1` while
- * the installation had already moved to `0.3.0-rc.2`. Reading the installation
- * makes that lag itself the failure — and skips on a machine with no DSH, which
- * is what a bare CI runner is.
+ * The compatibility policy is line-based. The declared range is capped at the
+ * next patch of the line the plugin supports (`>=0.1.7-alpha.2 <0.3.1`): the
+ * whole `0.3.0` line — alpha, every RC, the stable release — is inside, and the
+ * first release of the next patch is refused until a deliberate release moves
+ * the ceiling. An official RC bump therefore does not force a plugin release,
+ * and the development dependency may lag the installed RC as long as it is on
+ * the same `major.minor.patch` line and inside the declared range. That is why
+ * the installed DSH is read here: a lagging *line*, not a lagging RC, is the
+ * failure this spec exists to catch.
  *
  * The framework branches have to admit a bare `X.Y.Z`, not only the alpha they
  * were written against, so these assertions evaluate the range instead of
@@ -22,15 +23,15 @@
  *
  * Three failure modes matter, and none of them raises a runtime error on its own:
  *
- *   1. the development line lags the installed Host, so a changed declaration
- *      passes the type check and breaks in the profile;
+ *   1. the development line leaves the line the installed Host serves, so a
+ *      changed declaration passes the type check and breaks in the profile;
  *   2. the declared peer ranges stop admitting that line, so a profile install
  *      reports an unmet peer or resolves a second framework copy beside the
  *      plugin;
- *   3. the bracketed range stops admitting the *stable* release of the line it
- *      names. DSH evaluates with `includePrerelease`, so `<0.4.0` still admits
- *      `0.3.0-rc.1` today and would silently drop the plugin the day `0.4.0`
- *      ships — the exact failure `0.1.11` moved `<0.2.0` to `<0.3.0` to prevent.
+ *   3. the ceiling drifts off the policy: a bound that is the same tuple as the
+ *      line it brackets drops the plugin the day that line goes stable (the
+ *      `0.1.11` lesson), and a bound that reaches past the next patch claims a
+ *      line nobody checked.
  *
  * These assertions are about the packaging contract, not the panel.
  */
@@ -100,11 +101,18 @@ function tupleOf(version: string): string {
   return match[1] as string
 }
 
-/** `0.3.0-rc.1` → `0.3.0`: the release the line leads to. */
+/** `0.3.0-rc.1` → `0.3.0`: the release the line leads to. Stable input is kept. */
 function stableOf(version: string): string {
-  const match = /^(\d+\.\d+\.\d+)-/.exec(version)
-  if (match === null) throw new Error(`no prerelease to strip: ${version}`)
+  const match = /^(\d+\.\d+\.\d+)(?:-.*)?$/.exec(version)
+  if (match === null) throw new Error(`not a semantic version: ${version}`)
   return match[1] as string
+}
+
+/** `0.3.0` → `0.3.1`: the first release of the next patch line. */
+function nextPatchOf(stable: string): string {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(stable)
+  if (match === null) throw new Error(`not a stable version: ${stable}`)
+  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`
 }
 
 /**
@@ -141,7 +149,9 @@ describe('framework line', () => {
     expect(installedVersion('dsh-settings')).toBe(pkg.devDependencies?.['@deepseek-ai/dsh-settings'])
     for (const name of FRAMEWORK) {
       const declared = pkg.devDependencies?.[`@deepseek-ai/${name}`] ?? ''
-      expect(installedVersion(name), `${name} resolved version`).toBe(declared.replace(/^\^/, ''))
+      // Admission, not equality: `^4.2.0` may resolve to the patch DSH shipped
+      // next, and a patch inside the caret must not fail the suite.
+      expect(admitsCaret(declared, installedVersion(name)), `${name} ${declared} must admit ${installedVersion(name)}`).toBe(true)
     }
   })
 
@@ -181,6 +191,33 @@ describe('framework line', () => {
     expect(compareSemver(stable, ceiling), `engine ceiling ${ceiling} must admit ${stable}`).toBeLessThan(0)
   })
 
+  it('caps the range at the next patch of the line it supports', () => {
+    const range = pkg.dsh?.engines?.dsh ?? ''
+    const match = /^>=(\S+) <(\S+)$/.exec(range)
+    expect(match, `unexpected engine range: ${range}`).not.toBeNull()
+    const ceiling = match?.[2] as string
+    // `<0.3.1`: the whole 0.3.0 line is inside, and the first release of the
+    // next patch is refused. The boundary is deliberate — a DSH RC bump inside
+    // the line does not require a plugin release, and a new patch line is where
+    // the compatibility claim is re-decided.
+    expect(ceiling).toBe(nextPatchOf(stableOf(installedVersion('dsh-settings'))))
+  })
+
+  it('admits every prerelease of the supported line and refuses the next patch', () => {
+    const range = pkg.dsh?.engines?.dsh ?? ''
+    const match = /^>=(\S+) <(\S+)$/.exec(range)
+    expect(match, `unexpected engine range: ${range}`).not.toBeNull()
+    const ceiling = match?.[2] as string
+    const stable = stableOf(installedVersion('dsh-settings'))
+    // DSH evaluates with includePrerelease, so an RC ahead of the stable is
+    // still inside the bound, and the stable itself must be too.
+    expect(compareSemver(`${stable}-alpha.1`, ceiling)).toBeLessThan(0)
+    expect(compareSemver(`${stable}-rc.99`, ceiling)).toBeLessThan(0)
+    expect(compareSemver(stable, ceiling)).toBeLessThan(0)
+    // And the next patch line is refused rather than silently claimed.
+    expect(compareSemver(nextPatchOf(stable), ceiling)).toBeGreaterThanOrEqual(0)
+  })
+
   it('brackets the same line through the settings peer range', () => {
     const range = pkg.peerDependencies?.['@deepseek-ai/dsh-settings'] ?? ''
     const match = /^>=(\S+) <(\S+)$/.exec(range)
@@ -212,11 +249,17 @@ describe('framework line', () => {
 const running = runningFrameworkLine()
 
 describe.skipIf(running === null)('the development line and the installed DSH', () => {
-  it('names the settings build the installed Host serves', () => {
-    // The failure this catches is a silent one: the dev line keeps compiling
-    // against the previous release's settings service while the Host hands it a
-    // changed one, so a renamed field passes `tsc` and breaks in the profile.
-    expect(pkg.devDependencies?.['@deepseek-ai/dsh-settings']).toBe(running?.settings)
+  it('stays on the line the installed Host serves', () => {
+    // Line-based on purpose: a DSH RC bump inside the same major.minor.patch
+    // must not force a plugin release, so the devDependency may lag the
+    // installed RC. What it may not do is leave the line or the declared range.
+    const declared = pkg.devDependencies?.['@deepseek-ai/dsh-settings'] ?? ''
+    const range = pkg.dsh?.engines?.dsh ?? ''
+    const match = /^>=(\S+) <(\S+)$/.exec(range)
+    expect(match, `unexpected engine range: ${range}`).not.toBeNull()
+    expect(compareSemver(match?.[1] as string, declared)).toBeLessThanOrEqual(0)
+    expect(compareSemver(declared, match?.[2] as string)).toBeLessThanOrEqual(0)
+    expect(tupleOf(declared)).toBe(tupleOf(running?.settings as string))
   })
 
   it('admits the framework versions the installed Host ships', () => {
