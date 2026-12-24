@@ -7,15 +7,16 @@
  * the Config form. What the *development* line names is the surface `tsc` and
  * this suite compile against.
  *
- * The compatibility policy is line-based. The declared range is capped at the
- * next patch of the line the plugin supports (`>=0.1.7-alpha.2 <0.3.1`): the
- * whole `0.3.0` line — alpha, every RC, the stable release — is inside, and the
- * first release of the next patch is refused until a deliberate release moves
- * the ceiling. An official RC bump therefore does not force a plugin release,
- * and the development dependency may lag the installed RC as long as it is on
- * the same `major.minor.patch` line and inside the declared range. That is why
- * the installed DSH is read here: a lagging *line*, not a lagging RC, is the
- * failure this spec exists to catch.
+ * The compatibility policy is line-based: the declared range is capped at the
+ * next minor boundary (`>=0.1.7-alpha.2 <0.4.0`), so every `0.3.x` release —
+ * alpha, every RC, the stable, the patches — and the `0.4.0` prereleases are
+ * inside, and `0.4.0` stable itself is refused until a deliberate release moves
+ * the ceiling. An official RC bump therefore does not force a plugin release.
+ * The development dependency follows the line the Host serves: it must stay
+ * inside the declared range, and on the installed Host's line, while a newer RC
+ * or a newer patch on that line is fine. That is why the installed DSH is read
+ * here: a lagging *line*, not a lagging RC, is the failure this spec exists to
+ * catch.
  *
  * The framework branches have to admit a bare `X.Y.Z`, not only the alpha they
  * were written against, so these assertions evaluate the range instead of
@@ -28,10 +29,9 @@
  *   2. the declared peer ranges stop admitting that line, so a profile install
  *      reports an unmet peer or resolves a second framework copy beside the
  *      plugin;
- *   3. the ceiling drifts off the policy: a bound that is the same tuple as the
- *      line it brackets drops the plugin the day that line goes stable (the
- *      `0.1.11` lesson), and a bound that reaches past the next patch claims a
- *      line nobody checked.
+ *   3. the ceiling drifts off the policy: it must admit the stable release of
+ *      the line it sits above (the `0.1.11` lesson) and refuse its own stable
+ *      release — `0.4.0` — instead of silently claiming it.
  *
  * These assertions are about the packaging contract, not the panel.
  */
@@ -108,20 +108,25 @@ function stableOf(version: string): string {
   return match[1] as string
 }
 
-/** `0.3.0` → `0.3.1`: the first release of the next patch line. */
-function nextPatchOf(stable: string): string {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(stable)
-  if (match === null) throw new Error(`not a stable version: ${stable}`)
-  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`
+/** `0.4.0` → `0.3.0`: the stable release of the line the ceiling sits above. */
+function previousMinorStableOf(ceiling: string): string {
+  const match = /^(\d+)\.(\d+)\.0$/.exec(ceiling)
+  if (match === null) throw new Error(`not a minor-line boundary: ${ceiling}`)
+  const minor = Number(match[2])
+  if (minor === 0) throw new Error(`no minor line below ${ceiling}`)
+  return `${match[1]}.${minor - 1}.0`
 }
 
 /**
  * npm caret semantics for one version, prereleases included.
  *
- * `^4.0.4` admits `4.2.0` but not `4.2.0-alpha.1` (a prerelease needs a lower
- * bound that is a prerelease of the same tuple), so a range is only a real
- * admission when a branch compares as at least the installed version. The upper
- * bound follows npm: `^0.2.3` stops at `0.3.0`, `^0.0.3` at `0.0.4`.
+ * node-semver's default rule: a prerelease matches a comparator set only when
+ * that set carries a prerelease on the SAME `major.minor.patch` tuple. So
+ * `^4.0.4` admits `4.2.0` but not `4.2.0-alpha.1`, and `^4.2.0-alpha.1` does not
+ * admit `4.2.2-alpha.3` either — the tuple differs, which is why a new
+ * framework prerelease tuple needs its own branch. With a single caret branch
+ * that comparator is the floor itself. The upper bound follows npm:
+ * `^0.2.3` stops at `0.3.0`, `^0.0.3` at `0.0.4`.
  */
 function admitsCaret(range: string, version: string): boolean {
   return range.split('||').some((branch) => {
@@ -132,6 +137,7 @@ function admitsCaret(range: string, version: string): boolean {
     if (parsed === null) return false
     const [major, minor, patch] = [Number(parsed[1]), Number(parsed[2]), Number(parsed[3])]
     const upper = major > 0 ? `${major + 1}.0.0` : minor > 0 ? `0.${minor + 1}.0` : `0.0.${patch + 1}`
+    if (version.includes('-') && (!floor.includes('-') || tupleOf(version) !== tupleOf(floor))) return false
     const atOrAboveFloor = compareSemver(version, floor)
     const belowUpper = compareSemver(version, upper)
     return atOrAboveFloor !== undefined && belowUpper !== undefined && atOrAboveFloor >= 0 && belowUpper < 0
@@ -179,43 +185,44 @@ describe('framework line', () => {
     expect(compareSemver(installedVersion('dsh-settings'), ceiling)).toBeLessThanOrEqual(0)
   })
 
-  it('brackets the stable release of the line it names, not just its prereleases', () => {
+  it('admits the stable release of the line below the ceiling, not just its prereleases', () => {
     const range = pkg.dsh?.engines?.dsh ?? ''
     const match = /^>=(\S+) <(\S+)$/.exec(range)
     expect(match, `unexpected engine range: ${range}`).not.toBeNull()
     const ceiling = match?.[2] as string
-    const stable = stableOf(installedVersion('dsh-settings'))
-    // `<0.3.0` is satisfied by `0.3.0-alpha.1` only through includePrerelease, and
-    // is not satisfied by `0.3.0` at all: a ceiling pinned to the same tuple as the
-    // line it brackets drops the plugin the day that line goes stable.
-    expect(compareSemver(stable, ceiling), `engine ceiling ${ceiling} must admit ${stable}`).toBeLessThan(0)
+    const previous = previousMinorStableOf(ceiling)
+    // A ceiling pinned at the same tuple as the line it brackets satisfies that
+    // line's alphas and RCs only through includePrerelease and never its stable,
+    // so the plugin would be dropped the day that line went stable (the `0.1.11`
+    // lesson). `<0.4.0` must admit the `0.3.0` stable.
+    expect(compareSemver(previous, ceiling), `engine ceiling ${ceiling} must admit ${previous}`).toBeLessThan(0)
   })
 
-  it('caps the range at the next patch of the line it supports', () => {
+  it('caps the range at 0.4.0: all of 0.3.x and the 0.4.0 prereleases are inside', () => {
     const range = pkg.dsh?.engines?.dsh ?? ''
     const match = /^>=(\S+) <(\S+)$/.exec(range)
     expect(match, `unexpected engine range: ${range}`).not.toBeNull()
     const ceiling = match?.[2] as string
-    // `<0.3.1`: the whole 0.3.0 line is inside, and the first release of the
-    // next patch is refused. The boundary is deliberate — a DSH RC bump inside
-    // the line does not require a plugin release, and a new patch line is where
-    // the compatibility claim is re-decided.
-    expect(ceiling).toBe(nextPatchOf(stableOf(installedVersion('dsh-settings'))))
+    // The policy is deliberate: everything below 0.4.0 is supported, so an
+    // official RC — `0.3.0-rc.5` or a `0.4.0` prerelease — never forces a plugin
+    // release; only the 0.4.0 stable line is left for a later decision.
+    expect(ceiling).toBe('0.4.0')
   })
 
-  it('admits every prerelease of the supported line and refuses the next patch', () => {
+  it('admits everything below the ceiling and refuses 0.4.0 stable', () => {
     const range = pkg.dsh?.engines?.dsh ?? ''
     const match = /^>=(\S+) <(\S+)$/.exec(range)
     expect(match, `unexpected engine range: ${range}`).not.toBeNull()
+    const floor = match?.[1] as string
     const ceiling = match?.[2] as string
-    const stable = stableOf(installedVersion('dsh-settings'))
-    // DSH evaluates with includePrerelease, so an RC ahead of the stable is
-    // still inside the bound, and the stable itself must be too.
-    expect(compareSemver(`${stable}-alpha.1`, ceiling)).toBeLessThan(0)
-    expect(compareSemver(`${stable}-rc.99`, ceiling)).toBeLessThan(0)
-    expect(compareSemver(stable, ceiling)).toBeLessThan(0)
-    // And the next patch line is refused rather than silently claimed.
-    expect(compareSemver(nextPatchOf(stable), ceiling)).toBeGreaterThanOrEqual(0)
+    for (const version of ['0.1.7-alpha.2', '0.2.0', '0.3.0-alpha.1', '0.3.0-rc.5', '0.3.0-rc.99', '0.3.0', '0.3.1', '0.3.99', '0.4.0-alpha.1', '0.4.0-rc.99']) {
+      expect(compareSemver(version, floor), `${version} must be at or above ${floor}`).toBeGreaterThanOrEqual(0)
+      // DSH evaluates with includePrerelease: true, so every 0.4.0 prerelease
+      // sorts below the 0.4.0 ceiling just as the 0.3.x patches do.
+      expect(compareSemver(version, ceiling), `${version} must be below ${ceiling}`).toBeLessThan(0)
+    }
+    // The boundary itself is refused: 0.4.0 stable will need a plugin release.
+    expect(compareSemver('0.4.0', ceiling)).toBeGreaterThanOrEqual(0)
   })
 
   it('brackets the same line through the settings peer range', () => {
@@ -225,11 +232,12 @@ describe('framework line', () => {
     const floor = match?.[1] as string
     const ceiling = match?.[2] as string
     const installed = installedVersion('dsh-settings')
+    const engine = /^>=(\S+) <(\S+)$/.exec(pkg.dsh?.engines?.dsh ?? '')
+    // The peer range and the engine gate decide the same thing; keep them equal.
+    expect(floor).toBe(engine?.[1])
+    expect(ceiling).toBe(engine?.[2])
     expect(compareSemver(floor, installed)).toBeLessThanOrEqual(0)
-    expect(compareSemver(installed, ceiling)).toBeLessThanOrEqual(0)
-    // A peer range that excludes the stable release of its own line makes every
-    // install warn about an unmet peer the moment that line goes stable.
-    expect(compareSemver(stableOf(installed), ceiling), `settings peer ceiling ${ceiling}`).toBeLessThan(0)
+    expect(compareSemver(installed, ceiling)).toBeLessThan(0)
   })
 
   it('keeps the pnpm release-age exclusions in step with that line', () => {

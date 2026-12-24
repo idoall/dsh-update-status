@@ -1,6 +1,5 @@
 import { Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
-//#region src/host/settings.d.ts
 /** Deployment config (ordinary) plus the volatile user preferences the form edits. */
 interface UpdateStatusConfig {
   /** Deployment: on-demand registry cache duration, in hours. */
@@ -24,8 +23,6 @@ interface UpdateStatusConfig {
  * that contract even on the degraded path, where no field is volatile.
  */
 export declare const Config: z<UpdateStatusConfig, Record<string, unknown>>;
-//#endregion
-//#region src/shared/types.d.ts
 /**
  * Severity of `warning`, so a surface can tell "the plugin could not determine
  * the update state" from "here is something worth knowing".
@@ -109,16 +106,12 @@ interface UpdateStatus {
   /** Phase 1 is informational only; the GUI must never apply an update. */
   canApplyInPlace: false;
 }
-//#endregion
-//#region src/host/installation.d.ts
 interface InstallationInfo {
   currentVersion: string;
   packageName: string;
   installKind: InstallKind;
   packageRoot?: string;
 }
-//#endregion
-//#region src/host/update-status.d.ts
 /** One tagged version from the registry, before it is compared with the running version. */
 interface RegistryCandidate {
   version: string;
@@ -160,8 +153,6 @@ export declare class UpdateStatusService {
   private statusFromCache;
   private statusWithoutRemoteRelease;
 }
-//#endregion
-//#region src/host/schemastery.d.ts
 /** Where a candidate copy of schemastery was looked for. */
 type SchemaCandidateSource = 'dsh-install' | 'profile-peers' | 'profile-local' | 'plugin-local';
 interface SchemaCandidate {
@@ -213,12 +204,9 @@ export declare function resolveSchemaRuntime(options?: ResolveSchemaRuntimeOptio
  * context. Every input here comes from the process environment or the filesystem.
  */
 export declare function schemaRuntime(): SchemaRuntime;
-//#endregion
-//#region src/index.d.ts
 export declare const name = "dsh-update-status";
 /** Connection supplies the authenticated transport; settings remains optional. */
 export declare const inject: string[];
 export type Config = UpdateStatusConfig;
 export declare function apply(ctx: Context, config?: Config): void;
-//#endregion
 export type { InstallKind, SchemaRuntime, UpdateStatus };

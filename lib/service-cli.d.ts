@@ -1,4 +1,3 @@
-//#region src/service/types.d.ts
 /** Cross-platform, user-owned DSH Web supervision contracts. */
 type ServicePlatform = 'darwin' | 'linux' | 'win32';
 interface ServiceSpec {
@@ -71,8 +70,6 @@ interface CommandResult {
   readonly error?: string;
 }
 type CommandRunner = (file: string, args: readonly string[]) => CommandResult;
-//#endregion
-//#region src/service/observe.d.ts
 type ServiceVerification = {
   readonly kind: 'settled';
 } | {
@@ -82,8 +79,6 @@ type ServiceVerification = {
 } | {
   readonly kind: 'not-running';
 };
-//#endregion
-//#region src/service/cli.d.ts
 export declare function serialisePlan(plan: ServicePlan): string;
 export interface CliHooks {
   readonly preflight?: (spec: ServiceSpec) => void;
@@ -91,4 +86,4 @@ export interface CliHooks {
   readonly verify?: (spec: ServiceSpec) => Promise<ServiceVerification>;
 }
 export declare function main(argv?: readonly string[], env?: CliEnvironment, run?: CommandRunner, hooks?: CliHooks): Promise<number>;
-//#endregion
+export {};

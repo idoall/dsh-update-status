@@ -97,14 +97,25 @@ function apply(ctx: ClientContext): void {
   // a direct Host fallback when that form is absent or unavailable. Both use
   // the same Host authorization policy. See settingsChannel.ts.
   let remoteSettings: SettingsRemoteLike | undefined
-  /** Resolve the direct channel's Remote face; `ctx.get` covers a payload we could not read. */
+  /** Read a service by name; `ctx.get` needs no inject declaration. */
+  const getService = (name: string): unknown => {
+    try {
+      return ctx.get(name)
+    } catch {
+      return undefined
+    }
+  }
+  /**
+   * Resolve the direct channel's Remote namespace face. DSH 0.4.0-alpha.1 moved
+   * the associated Cordis service key from `remote.settings` to
+   * `remote:settings`; try the new key first and keep the old spelling as the
+   * fallback for the 0.3.x line. `ctx.get` takes no inject spelling, so neither
+   * form has to be declared anywhere.
+   */
   const directRemote = (): SettingsRemoteLike | undefined => {
     if (remoteSettings !== undefined) return remoteSettings
-    try {
-      remoteSettings = settingsRemoteFace(ctx.get('remote.settings'))
-    } catch {
-      // The dotted service key is not readable on this context.
-    }
+    remoteSettings = settingsRemoteFace(getService('remote:settings'))
+      ?? settingsRemoteFace(getService('remote.settings'))
     return remoteSettings
   }
   const channel = createSettingsChannel({
@@ -181,15 +192,20 @@ function apply(ctx: ClientContext): void {
   // document invalidation keeps this page in step with edits made elsewhere,
   // and a reconnect retries a read that was refused.
   //
-  // Every read here is contained: the injected payload intentionally refuses the
-  // dotted PARENT (`payload.remote` throws "cannot get property … without
-  // inject"), so one unreadable member must never abort the whole wiring.
+  // Inject the PARENT `remote` service — a plain key on both Cordis lines — and
+  // read the namespace through `ctx.get` (the new `remote:settings` key first,
+  // the 0.3.x `remote.settings` spelling second). Injecting an associated key
+  // either way would pin the plugin to one Cordis spelling. Every read here is
+  // contained: one unreadable member must never abort the whole wiring.
   try {
-    ctx.inject(['remote.settings'], (raw: unknown) => {
+    ctx.inject(['remote'], (raw: unknown) => {
       try {
-        remoteSettings = settingsRemoteOf(raw) ?? remoteSettings
+        remoteSettings = settingsRemoteOf(raw)
+          ?? settingsRemoteFace(getService('remote:settings'))
+          ?? settingsRemoteFace(getService('remote.settings'))
+          ?? remoteSettings
         channel.refresh()
-        const invalidations = settingsInvalidationsOf(ctx.get('remote'))
+        const invalidations = settingsInvalidationsOf(getService('remote'))
         if (invalidations !== undefined) own(invalidations(() => channel.reload()))
       } catch {
         // No usable Remote seam: the direct channel stays closed and the official

@@ -121,8 +121,15 @@ function configForms(
   }
 }
 
+interface MountExtras {
+  /** A stand-in for the `remote` service (the parent tracker, never the associated child). */
+  remote?: Record<string, unknown>
+  /** Every service-key list the entry asked `ctx.inject()` to wait for. */
+  requested?: string[][]
+}
+
 /** Mount the real client entry against a structural Cordis client context. */
-async function mount(connection: Record<string, unknown>, forms?: Record<string, unknown>): Promise<Mounted> {
+async function mount(connection: Record<string, unknown>, forms?: Record<string, unknown>, extras: MountExtras = {}): Promise<Mounted> {
   const client = await import('../../src/client/index.ts') as unknown as {
     apply: (ctx: unknown) => void
   }
@@ -131,7 +138,13 @@ async function mount(connection: Record<string, unknown>, forms?: Record<string,
   const disposers: Array<() => void> = []
 
   const ctx = {
-    get: (name: string): unknown => (name === 'connection' ? connection : undefined),
+    get: (name: string): unknown => (
+      name === 'connection'
+        ? connection
+        : name === 'remote' && extras.remote !== undefined
+          ? extras.remote
+          : undefined
+    ),
     slots: {
       // `ctx.inject(deps, cb)` is a child plugin whose apply-return is disposed
       // with the fiber; keep that contract so a slot registration leaked at
@@ -156,7 +169,11 @@ async function mount(connection: Record<string, unknown>, forms?: Record<string,
     // No settings seam by default: the worst case for a bridged page. The status
     // read must not depend on the settings channel being available.
     inject: (names: string[], callback: (ctx: unknown) => void): (() => void) => {
+      extras.requested?.push([...names])
       if (names.includes('configForms') && forms !== undefined) callback(forms)
+      // `remote` is the parent service; its namespaces are read by property
+      // access (`remote.settings`), which Cordis 0.4 kept dotted.
+      if (names.includes('remote') && extras.remote !== undefined) callback({ remote: extras.remote })
       return () => {}
     },
     effect: (setup: () => (() => void) | void, label?: string): (() => void) => {
@@ -301,6 +318,36 @@ describe('client entry wiring', () => {
     const mounted = await mount(connectionRpc(false, []))
 
     expect(mounted.effectLabels).toHaveLength(1)
+    mounted.teardown()
+  })
+
+  it('wires the direct settings fallback through the parent remote service, never an associated-key spelling', async () => {
+    // DSH 0.4.0-alpha.1 moved associated Cordis service keys from `remote.<ns>`
+    // to `remote:<ns>` and keeps silently normalising the old spelling only for
+    // now. A plugin that claims the whole 0.3.x line and the 0.4.0 prereleases
+    // must not spell either form: it injects the parent `remote` and reads
+    // `remote.settings` by property access, which both lines keep.
+    const described: string[] = []
+    const remote = {
+      settings: {
+        describe: async () => {
+          described.push('describe')
+          return { ok: true, value: { writable: true, hasDocument: true, namespaces: [] } }
+        },
+        mutate: async () => ({ ok: true, value: { ns: 'dsh-update-status', value: {}, revision: 1 } }),
+      },
+      $on: () => () => {},
+    }
+    const requested: string[][] = []
+    const mounted = await mount(connectionRpc(false, []), undefined, { remote, requested })
+    await flush()
+
+    // With no official form the direct Host channel opens and reads through the
+    // service the entry actually injected.
+    expect(described.length).toBeGreaterThan(0)
+    const keys = requested.flat()
+    expect(keys).toContain('remote')
+    expect(keys.filter(key => key.startsWith('remote.') || key.startsWith('remote:'))).toEqual([])
     mounted.teardown()
   })
 })
