@@ -169,6 +169,35 @@ describe('safe restart controller', () => {
     await expect(controller.request(ctx(services), false, 'old')).resolves.toEqual({ kind: 'in-progress', instanceId: 'old' })
   })
 
+  it('schedules the exit through the Cordis 0.4 `std:timer` service key', async () => {
+    // Cordis 0.4.0-rc.1 (cordis 4.3.0) moved the timer service to `std:timer`
+    // and removed the plain `timer` key; reading only the old key answered
+    // `timer-unavailable` on the new Host, so the restart button stopped working.
+    const delays: number[] = []
+    const exits: number[] = []
+    const controller = new RestartController({ platform: 'darwin', env: launchdEnv, instanceId: 'live', health: owned, exit: code => { exits.push(code) } })
+    const services = {
+      ...idleServices(),
+      'std:timer': { timeout: (callback: () => void, delay: number) => { delays.push(delay); callback() } },
+    }
+    await expect(controller.request(ctx(services), false, 'live')).resolves.toEqual({ kind: 'scheduled', instanceId: 'live' })
+    expect(delays).toEqual([500])
+    expect(exits).toEqual([42])
+  })
+
+  it('falls back to the legacy `timer` key on 0.3.x hosts', async () => {
+    const delays: number[] = []
+    const exits: number[] = []
+    const controller = new RestartController({ platform: 'darwin', env: launchdEnv, instanceId: 'live', health: owned, exit: code => { exits.push(code) } })
+    const services = {
+      ...idleServices(),
+      timer: { timeout: (callback: () => void, delay: number) => { delays.push(delay); callback() } },
+    }
+    await expect(controller.request(ctx(services), false, 'live')).resolves.toEqual({ kind: 'scheduled', instanceId: 'live' })
+    expect(delays).toEqual([500])
+    expect(exits).toEqual([42])
+  })
+
   it('refuses a stale tab and a final active-work check without force', async () => {
     const controller = new RestartController({ platform: 'darwin', env: launchdEnv, instanceId: 'live', health: owned, schedule: () => {}, exit: () => {} })
     await expect(controller.request(ctx(idleServices()), false, 'old')).resolves.toMatchObject({ kind: 'unavailable' })

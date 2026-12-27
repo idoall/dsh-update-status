@@ -383,7 +383,12 @@ export class RestartController {
     // Do not issue another exit; it cannot make restart safer.
     if (this.scheduled) return { kind: 'in-progress', instanceId: this.instanceId }
     let timer: TimerLike | undefined
-    try { timer = (ctx as ContextLike).get?.('timer') as TimerLike | undefined } catch {
+    try {
+      // Cordis 0.4 (DSH 0.4.0-rc.1) moved the timer service to `std:timer` and
+      // removed the plain `timer` key; older hosts expose only the old key.
+      // Read the new key first and keep the legacy fallback for the 0.3.x line.
+      timer = ((ctx as ContextLike).get?.('std:timer') ?? (ctx as ContextLike).get?.('timer')) as TimerLike | undefined
+    } catch {
       timer = undefined
     }
     const schedule = typeof timer?.timeout === 'function'

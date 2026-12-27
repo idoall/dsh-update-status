@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here.
 
+## 0.5.12 — 2026-12-27
+
+Checked against DeepSeek Harness `0.4.0-rc.1` (npm's `next`; `alpha` is `0.4.0-alpha.3`, `latest` is `0.3.0-rc.5`). **One real break: Cordis 0.4 moved the timer service to `std:timer`, so the plugin's restart request answered `timer-unavailable`.** Fixed, plus the development line aligned to the rc.1 framework line. Release notes: [`docs/releases/v0.5.12.md`](docs/releases/v0.5.12.md).
+
+- **`0.4.0-alpha.1` → `0.4.0-rc.1`: five of the seven surface packages changed only trivially.** `dsh-settings` differs only by quote/format in compiled type files + `package.json` (`configure()` unchanged); `dsh-client-connection` only adds `connection: ConnectionHandle` to the module types; `dsh-client-ui-layout` and `dsh-client-ui-settings` only changed `package.json`; `dsh-api-remotes` only rebuilt. `dsh-client-ui-sidebar` adds `collapsed: boolean` to `SidebarSectionOwnerProps` (not read by this plugin; `sidebar.brand.name` unchanged); `dsh-client-ui-settings-general` adds the `settingsNavigation` service (additive).
+- **Upgrade guide `cordis-std-timer` (alpha.2) is the one that hits this plugin.** The timer service key is now `std:timer`, `ctx.timer` is gone. `src/host/restart.ts` read only `ctx.get('timer')`, so `request()` returned `timer-unavailable` on rc.1. It now reads `std:timer` first and falls back to the legacy `timer` key for the `0.3.x` line. No other alpha.2/alpha.3 guide touches a surface this plugin uses.
+- **TDD:** two new specs in `tests/host/restart.spec.ts` — the exit must be scheduled through `std:timer` (red first: `expected { kind: 'unavailable', … } to deeply equal { kind: 'scheduled', … }`) and a host with only the legacy `timer` key must still schedule. Both green after the fix.
+- **Compatibility range unchanged: `>=0.1.7-alpha.2 <0.4.0`** (`dsh.engines.dsh` and the `dsh-settings` peer). `0.4.0-rc.1` is admitted through `includePrerelease: true` (the mode DSH's gate uses; `node-semver` confirms `true`); `0.4.0` stable stays refused until a release moves the ceiling. The `cordis` / `schemastery` peers are unchanged too: rc.1 ships stable `4.3.0` / `3.21.0`, already admitted by the `^4.0.4` / `^3.18.4` branches.
+- **devDependencies follow the rc.1 line:** `@deepseek-ai/dsh-settings` `0.4.0-alpha.1` → `0.4.0-rc.1`, `@deepseek-ai/cordis` `^4.2.2-alpha.3` → `^4.3.0`, `@deepseek-ai/schemastery` `^3.20.2-alpha.3` → `^3.21.0`; `pnpm-workspace.yaml`'s `minimumReleaseAgeExclude` follows and the lockfile was re-resolved.
+- **Docs:** both READMEs, the matrix row, the pinned command, the release link and the peer note updated.
+- **Verification:** both type checks, all 282 tests (280 + 2 new), build, shadowed-peer guard and `pnpm pack --dry-run`. The packed tarball was served by a real `0.4.0-rc.1` Host in a disposable `DSH_HOME`: no skip/disable, `get-status` 200 (`currentVersion: "0.4.0-rc.1"`, `warning: null`), `restart-status` 200 (`not-supervised`, as expected there), unknown endpoint 404, client module in `__DSH_BOOT__`. The restart scheduling itself is covered by the `std:timer` unit specs; the disposable profile is not launchd-supervised.
+
 ## 0.5.11 — 2026-12-24
 
 Checked against DeepSeek Harness `0.4.0-alpha.1` (npm's `alpha`; `next` is `0.3.0-rc.5`, `latest` `0.3.0-rc.4`). **The client half migrated its Remote settings wiring to the Cordis 0.4 associated-key rename, and the declared range is now `<0.4.0` again.** Release notes: [`docs/releases/v0.5.11.md`](docs/releases/v0.5.11.md).
